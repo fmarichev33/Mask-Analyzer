@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+from benchmark import SUPPORTED_ALGORITHMS, measure_rate
 from analyzer import count_keyspace, estimate_entropy_bits, format_duration
 from generator import generate_candidates
 from parser import parse_mask
@@ -24,6 +25,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Печатать сгенерированные кандидаты в stdout",
     )
+    cli.add_argument(
+        "--benchmark",
+        choices=SUPPORTED_ALGORITHMS,
+        default=None,
+        help="Измерить реальную скорость алгоритма на текущем CPU вместо --rate",
+    )
     return cli
 
 
@@ -45,16 +52,22 @@ def main() -> int:
                 sys.stdout.write(f"{candidate}\n")
             return 0
 
-        if args.rate <= 0:
-            raise ValueError("Скорость перебора (--rate) должна быть > 0")
+        if args.benchmark is not None:
+            rate = measure_rate(args.benchmark)
+            rate_label = f"{rate:,.0f} попыток/с, замер {args.benchmark}".replace(",", " ")
+        else:
+            if args.rate <= 0:
+                raise ValueError("Скорость перебора (--rate) должна быть > 0")
+            rate = args.rate
+            rate_label = f"{rate:.0e} попыток/с"
 
         keyspace = count_keyspace(pools, args.min_length, args.max_length)
         entropy = estimate_entropy_bits(keyspace)
-        duration = format_duration(keyspace / args.rate)
+        duration = format_duration(keyspace / rate)
         print(f"Маска:      {raw_mask}")
         print(f"Комбинаций: {keyspace:,}".replace(",", " "))
         print(f"Энтропия:   {entropy:.2f} бит")
-        print(f"Время:      {duration} (при {args.rate:.0e} попыток/с)")
+        print(f"Время:      {duration} ({rate_label})")
         return 0
     except ValueError as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
